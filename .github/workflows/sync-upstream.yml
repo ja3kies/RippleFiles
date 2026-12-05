@@ -1,0 +1,53 @@
+name: Prepare RippleFiles upstream V3.1.4
+on:
+  push:
+    branches: [automation/import-ripple-v3-1-4]
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Merge the pinned public upstream source without running it
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=0fcfa664106f4cce7e826d653069cf6550f14c92
+          upstream=61f38ab161307c85d9486a863cb9a238014a32bb
+          destination=sync/upstream-v3.1.4
+          test "$GITHUB_REPOSITORY" = ja3kies/RippleFiles
+          test "$GITHUB_REF" = refs/heads/automation/import-ripple-v3-1-4
+          test "$(git ls-tree -r --name-only "$base")" = README.md
+          git fetch --no-tags https://github.com/GokulSB/RippleFiles-FileManager.git refs/tags/V3.1.4
+          test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$upstream"
+          git config user.name 'RippleFiles sync'
+          git config user.email 'noreply@github.com'
+          git switch -c "$destination" "$base"
+          git merge --allow-unrelated-histories --no-ff --no-commit -s ours "$upstream"
+          git read-tree --reset -u "$upstream^{tree}"
+          mkdir -p docs
+          git show "$base:README.md" > docs/JA3KIES-PROJECT-NOTES.md
+          git add docs/JA3KIES-PROJECT-NOTES.md
+          git commit -m 'Integrate upstream RippleFiles V3.1.4 without rewriting local history'
+          test "$(git show -s --format=%P HEAD)" = "$base $upstream"
+          test "$(git diff --name-only "$upstream" HEAD)" = docs/JA3KIES-PROJECT-NOTES.md
+          test "$(git rev-parse 'HEAD^{tree}')" = 562209c0921708ae637c46e0aabd9f5765dafc36
+          git fsck --connectivity-only --no-dangling
+          mkdir -p "$RUNNER_TEMP/ripple-sync"
+          git bundle create "$RUNNER_TEMP/ripple-sync/RippleFiles-V3.1.4.bundle" "refs/heads/$destination"
+          git bundle verify "$RUNNER_TEMP/ripple-sync/RippleFiles-V3.1.4.bundle"
+          git push origin "HEAD:refs/heads/$destination"
+      - name: Retain verified bundle if branch publication is blocked
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ripplefiles-upstream-bundle
+          path: ${{ runner.temp }}/ripple-sync/
+          if-no-files-found: ignore
+          retention-days: 7
